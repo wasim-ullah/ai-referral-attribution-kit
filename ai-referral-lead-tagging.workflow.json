@@ -1,0 +1,124 @@
+{
+  "name": "AI Referral Lead Tagging",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "ai-referral-lead",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "1a1a1a1a-0001-4000-8000-000000000001",
+      "name": "Webhook - Form Submission",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "ai-referral-lead"
+    },
+    {
+      "parameters": {
+        "functionCode": "// Normalize incoming payload from any form provider (GHL, HubSpot, native form, etc.)\n// Expects the caller to have passed ai_referral_source somewhere in the body,\n// either as its own field or nested under custom fields.\n\nconst body = items[0].json.body || items[0].json;\n\nconst aiSource =\n  body.ai_referral_source ||\n  body.aiReferralSource ||\n  (body.customFields && body.customFields.ai_referral_source) ||\n  'none';\n\nreturn [\n  {\n    json: {\n      email: body.email || null,\n      phone: body.phone || null,\n      name: body.name || body.full_name || null,\n      ai_referral_source: aiSource,\n      is_ai_referral: aiSource !== 'none',\n      submitted_at: new Date().toISOString(),\n      raw: body\n    }\n  }\n];"
+      },
+      "id": "1a1a1a1a-0002-4000-8000-000000000002",
+      "name": "Normalize Payload",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{$json[\"is_ai_referral\"]}}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "1a1a1a1a-0003-4000-8000-000000000003",
+      "name": "Is AI Referral?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env[\"GHL_API_BASE_URL\"]}}/contacts/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  \"email\": $json[\"email\"],\n  \"phone\": $json[\"phone\"],\n  \"name\": $json[\"name\"],\n  \"tags\": [\"ai-referral\", $json[\"ai_referral_source\"]],\n  \"customField\": {\n    \"ai_referral_source\": $json[\"ai_referral_source\"]\n  }\n} }}",
+        "options": {}
+      },
+      "id": "1a1a1a1a-0004-4000-8000-000000000004",
+      "name": "Tag Contact in GHL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [900, 200],
+      "notes": "Replace with your CRM's create/update-contact endpoint if not using GHL. Requires an HTTP Header Auth credential with your GHL API key."
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "sheetId": "={{$env[\"AI_REFERRAL_LOG_SHEET_ID\"]}}",
+        "range": "Log!A:F",
+        "options": {}
+      },
+      "id": "1a1a1a1a-0005-4000-8000-000000000005",
+      "name": "Log to Google Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [900, 400],
+      "notes": "Audit trail of every AI-referral lead, independent of CRM state. Useful for reporting even if the CRM tag step fails."
+    }
+  ],
+  "connections": {
+    "Webhook - Form Submission": {
+      "main": [
+        [
+          {
+            "node": "Normalize Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Payload": {
+      "main": [
+        [
+          {
+            "node": "Is AI Referral?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is AI Referral?": {
+      "main": [
+        [
+          {
+            "node": "Tag Contact in GHL",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log to Google Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
